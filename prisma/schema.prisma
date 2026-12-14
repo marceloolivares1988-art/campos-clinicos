@@ -132,6 +132,8 @@ model Servicio {
   prestadorId         String    @db.Uuid
   nombre              String
   esPuntoVerificacion Boolean   @default(false) // cuenta para DP 4.2
+  // Código del QR fijo del servicio; Calidad lo puede renovar.
+  codigoQr            String    @default(dbgenerated("replace((gen_random_uuid())::text, '-'::text, ''::text)"))
   prestador           Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
 
   cupos       Cupo[]
@@ -306,6 +308,7 @@ model Asistencia {
   estado        EstadoValidacion @default(PENDIENTE)
   validadoPorId String?          @db.Uuid
   validadoEn    DateTime?
+  motivoRechazo String?
   prestador     Prestador        @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
   practica      Practica         @relation(fields: [practicaId], references: [id], onDelete: Cascade)
   servicio      Servicio         @relation(fields: [servicioId], references: [id])

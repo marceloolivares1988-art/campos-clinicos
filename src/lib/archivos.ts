@@ -12,6 +12,13 @@ const RAIZ = path.resolve(process.env.STORAGE_DIR ?? "almacenamiento");
 const TIPOS: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
 export const MAX_BYTES = 10 * 1024 * 1024;
 
+export function validarFoto(f: File | null): string | null {
+  if (!f || f.size === 0) return "Falta la foto.";
+  if (!["image/jpeg", "image/png"].includes(f.type)) return "La foto debe ser JPG o PNG.";
+  if (f.size > MAX_BYTES) return "La foto pesa más de 10 MB.";
+  return null;
+}
+
 export function validarArchivo(f: File | null): string | null {
   if (!f || f.size === 0) return "Elige un archivo.";
   if (!TIPOS[f.type]) return "El archivo debe ser PDF, JPG o PNG.";
@@ -24,6 +31,15 @@ export async function guardarArchivo(prestadorId: string, f: File): Promise<stri
   const destino = path.join(RAIZ, clave);
   await mkdir(path.dirname(destino), { recursive: true });
   await writeFile(destino, Buffer.from(await f.arrayBuffer()));
+  return clave;
+}
+
+/** Guarda un archivo generado por el sistema (por ejemplo, un PDF). */
+export async function guardarBytes(prestadorId: string, datos: Buffer, ext: "pdf" | "jpg" | "png"): Promise<string> {
+  const clave = `${prestadorId}/${randomUUID()}.${ext}`;
+  const destino = path.join(RAIZ, clave);
+  await mkdir(path.dirname(destino), { recursive: true });
+  await writeFile(destino, datos);
   return clave;
 }
 

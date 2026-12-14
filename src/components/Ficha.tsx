@@ -3,6 +3,7 @@ import type { Contexto } from "@/lib/auth";
 import { conPrestador, prisma } from "@/lib/db";
 import { ESTADO_DOC, ESTADO_PRACTICA, fecha, fechaHora } from "@/lib/formato";
 import { puedeRevisar, puedeVerPractica, requisitosDe } from "@/lib/practicas";
+import { jornadas, totales } from "@/lib/asistencia";
 import { revisarDocumento, subirDocumento } from "@/app/(app)/alumnos/acciones";
 import { FormAccion } from "./FormAccion";
 
@@ -13,6 +14,7 @@ const ACCION: Record<string, [string, string]> = {
   "documento:aprobar": ["Aprobó", "#1a8a3f"],
   "documento:rechazar": ["Rechazó", "#e5484d"],
   "practica:cambio_estado": ["Cambio de estado", "#6941c6"],
+  "evaluacion:cerrar": ["Evaluación cerrada", "#1a8a3f"],
 };
 
 /** Ficha del alumno: datos, documentos (subir o revisar según el rol) y línea de tiempo. */
@@ -22,16 +24,18 @@ export async function Ficha({ ctx, alumnoId }: { ctx: Contexto; alumnoId: string
     if (!a) return null;
     const p = a.practicas.find((x) => puedeVerPractica(ctx, { servicios: x.servicios, alumno: a }));
     if (!p) return null;
-    const [reqs, docs, servicios] = await Promise.all([
+    const [reqs, docs, servicios, marcas, evals] = await Promise.all([
       requisitosDe(tx, p.servicios),
       tx.documentoAlumno.findMany({ where: { practicaId: p.id }, orderBy: { version: "desc" } }),
       tx.servicio.findMany({ where: { id: { in: p.servicios } } }),
+      tx.asistencia.findMany({ where: { practicaId: p.id } }),
+      tx.evaluacion.findMany({ where: { practicaId: p.id }, include: { pauta: true }, orderBy: { fecha: "desc" } }),
     ]);
-    const eventos = await tx.eventoAuditoria.findMany({ where: { entidadId: { in: [a.id, p.id, ...docs.map((d) => d.id)] } }, orderBy: { fechaHora: "desc" }, take: 50 });
-    return { a, p, reqs, docs, servicios, eventos };
+    const eventos = await tx.eventoAuditoria.findMany({ where: { entidadId: { in: [a.id, p.id, ...docs.map((d) => d.id), ...evals.map((e) => e.id)] } }, orderBy: { fechaHora: "desc" }, take: 50 });
+    return { a, p, reqs, docs, servicios, eventos, asis: totales(jornadas(marcas)), evals };
   });
   if (!data) notFound();
-  const { a, p, reqs, docs, servicios, eventos } = data;
+  const { a, p, reqs, docs, servicios, eventos, asis, evals } = data;
   const ids = [...new Set([...eventos.map((e) => e.usuarioId), ...docs.map((d) => d.revisorId)].filter(Boolean) as string[])];
   const nombres = new Map((await prisma.usuario.findMany({ where: { id: { in: ids } }, select: { id: true, nombre: true } })).map((u) => [u.id, u.nombre]));
   const sube = (ctx.rol === "INSTITUCION" || ctx.rol === "CALIDAD") && ["INSCRITO", "DOCUMENTACION_PENDIENTE", "EN_REVISION", "HABILITADO"].includes(p.estado);
@@ -55,6 +59,8 @@ export async function Ficha({ ctx, alumnoId }: { ctx: Contexto; alumnoId: string
         <p>Servicios de rotación<b>{servicios.map((s) => s.nombre).join(", ")}</b></p>
         <p>Período<b>{fecha(p.inicio)} al {fecha(p.termino)}</b></p>
         <p>Documentos obligatorios<b>{aprobados} de {obligatorios.length} aprobados</b></p>
+        <p>Asistencia validada<b>{asis.dias} días · {asis.horas.toLocaleString("es-CL")} h{asis.pendientes ? ` · ${asis.pendientes} por validar` : ""}</b></p>
+        <p>Evaluaciones<b>{evals.length ? evals.map((e) => <a key={e.id} href={`/archivos/evaluacion/${e.id}`} target="_blank" style={{ marginRight: 8 }}>{fecha(e.fecha)} · {(e.resultado as { logro: number }).logro} %</a>) : "Sin evaluaciones"}</b></p>
       </div>
       <div className="split">
         <div className="card">
@@ -99,7 +105,7 @@ export async function Ficha({ ctx, alumnoId }: { ctx: Contexto; alumnoId: string
             {eventos.map((e) => {
               const [t, color] = ACCION[`${e.entidad}:${e.accion}`] ?? [e.accion, "#98a2b3"];
               const det = e.despues as Record<string, string> | null;
-              const extra = e.entidad === "documento" ? ` ${det?.requisito ?? ""}${e.accion === "rechazar" && det?.observacion ? `: “${det.observacion}”` : ""}` : e.entidad === "practica" ? `: ${ESTADO_PRACTICA[(det?.estado ?? "INSCRITO") as keyof typeof ESTADO_PRACTICA][0]}` : "";
+              const extra = e.entidad === "evaluacion" ? `: ${det?.pauta ?? ""} (${det?.logro ?? ""} %)` : e.entidad === "documento" ? ` ${det?.requisito ?? ""}${e.accion === "rechazar" && det?.observacion ? `: “${det.observacion}”` : ""}` : e.entidad === "practica" ? `: ${ESTADO_PRACTICA[(det?.estado ?? "INSCRITO") as keyof typeof ESTADO_PRACTICA][0]}` : "";
               return <li key={e.id} style={{ ["--c" as string]: color }}><b style={{ fontWeight: 500 }}>{t}{extra}</b><br /><small>{fechaHora(e.fechaHora)}{e.usuarioId ? ` · ${nombres.get(e.usuarioId) ?? ""}` : ""}</small></li>;
             })}
             {eventos.length === 0 && <li><small>Sin movimientos todavía.</small></li>}

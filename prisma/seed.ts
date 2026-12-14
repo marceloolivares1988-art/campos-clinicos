@@ -95,9 +95,10 @@ async function main() {
       }
 
       const alumnos = [];
+      const practicas: { id: string }[] = [];
       for (const x of plan) {
         const a = await tx.alumno.create({ data: { prestadorId: p.id, institucionId: x.ins.id, rut: rut(), nombre: `${elegir(NOMBRES)} ${elegir(APELLIDOS)} ${elegir(APELLIDOS)}`, carrera: x.carrera, nivel: x.carrera === "Medicina" ? "Internado" : "Práctica profesional" } });
-        const pr = await tx.practica.create({ data: { prestadorId: p.id, alumnoId: a.id, servicios: [x.sv.id], inicio: new Date("2026-12-01"), termino: new Date("2027-02-26"), estado: x.estado } });
+        const pr = await tx.practica.create({ data: { prestadorId: p.id, alumnoId: a.id, servicios: [x.sv.id], inicio: new Date("2026-11-02"), termino: new Date("2027-02-26"), estado: x.estado } });
         await tx.practicaCupo.create({ data: { practicaId: pr.id, cupoId: cupoDe.get(`${x.sv.id}|${x.carrera}`)!, prestadorId: p.id } });
         await tx.eventoAuditoria.create({ data: { prestadorId: p.id, entidad: "alumno", entidadId: a.id, accion: "inscribir", fechaHora: new Date("2026-11-20T12:00:00Z") } });
         // Documentos coherentes con el estado.
@@ -107,10 +108,37 @@ async function main() {
           const estado = x.estado === "EN_REVISION" ? "PENDIENTE" : todos ? "APROBADO" : i === 0 && azar() < 0.4 ? "RECHAZADO" : "PENDIENTE";
           await tx.documentoAlumno.create({ data: { prestadorId: p.id, practicaId: pr.id, requisitoId: r.id, archivo: clave, estado, observacion: estado === "RECHAZADO" ? "El documento está vencido. Sube uno vigente." : null, revisadoEn: estado === "PENDIENTE" ? null : new Date() } });
         }
-        if (x.estado === "EN_PRACTICA" && azar() < 0.15)
-          await tx.asistencia.create({ data: { prestadorId: p.id, practicaId: pr.id, servicioId: x.sv.id, tipo: "ENTRADA", fechaHora: new Date(), dispositivo: "ejemplo" } });
         alumnos.push(a);
+        practicas.push(pr);
       }
+      // Pauta de supervisión de ejemplo (aplica a todos los puntos de verificación).
+      await tx.pautaSupervision.create({ data: { prestadorId: p.id, nombre: "Pauta de supervisión de práctica clínica", items: [
+        "Se presenta puntual y con el uniforme y la identificación correctos",
+        "Realiza la higiene de manos según el protocolo institucional",
+        "Identifica correctamente al paciente antes de cada procedimiento",
+        "Realiza solo los procedimientos permitidos para su carrera y nivel",
+        "Registra en la ficha clínica bajo supervisión",
+      ], puntosVerificacionIds: [] } });
+
+      // Asistencia desde noviembre para quienes están en práctica: días hábiles hasta ayer validados, ayer pendiente.
+      const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+      const marcas: Prisma.AsistenciaCreateManyInput[] = [];
+      plan.forEach((x, i) => {
+        if (x.estado !== "EN_PRACTICA") return;
+        const pr = practicas[i];
+        for (let d = new Date("2026-11-02T12:00:00Z"); d.toISOString().slice(0, 10) < hoy; d = new Date(+d + 86_400_000)) {
+          if ([0, 6].includes(d.getUTCDay()) || azar() < 0.08) continue;
+          const dia = d.toISOString().slice(0, 10);
+          const ayer = +new Date(hoy) - +new Date(dia) <= 86_400_000 * 3;
+          const estado = ayer && azar() < 0.5 ? "PENDIENTE" : "VALIDADO";
+          const ent = new Date(`${dia}T${String(7 + Math.floor(azar() * 2)).padStart(2, "0")}:${String(Math.floor(azar() * 60)).padStart(2, "0")}:00-03:00`);
+          const sal = new Date(+ent + (8.5 + azar()) * 3600_000);
+          for (const [tipo, fechaHora] of [["ENTRADA", ent], ["SALIDA", sal]] as const)
+            marcas.push({ prestadorId: p.id, practicaId: pr.id, servicioId: x.sv.id, tipo, fechaHora, foto: clave, dispositivo: "ejemplo", estado, validadoEn: estado === "VALIDADO" ? sal : null });
+        }
+      });
+      await tx.asistencia.createMany({ data: marcas });
+
       const demo = alumnos[plan.findIndex((x) => x.estado === "EN_PRACTICA")] ?? alumnos[plan.findIndex((x) => x.estado === "DOCUMENTACION_PENDIENTE")] ?? alumnos[0];
       return { servicios, insts, alumnos, demo };
     });

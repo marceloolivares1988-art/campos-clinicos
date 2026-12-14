@@ -17,6 +17,22 @@ export async function GET(_: Request, { params }: { params: Promise<{ tipo: stri
       const ok = c && (ctx.rol === "CALIDAD" || ctx.rol === "DIRECCION" || (ctx.rol === "INSTITUCION" && ctx.institucionId === c.institucionId));
       return ok ? c.pdfFirmado : null;
     }
+    if (tipo === "asistencia") {
+      // Fotos de marcaje: Calidad, el jefe del servicio y el propio alumno. La institución no ve fotos.
+      const a = await tx.asistencia.findUnique({ where: { id }, include: { practica: { include: { alumno: true } } } });
+      if (!a?.foto) return null;
+      const ok = ctx.rol === "CALIDAD" || (ctx.rol === "JEFE_SERVICIO" && ctx.servicioId === a.servicioId) || (ctx.rol === "ALUMNO" && ctx.alumnoId === a.practica.alumnoId);
+      return ok ? a.foto : null;
+    }
+    if (tipo === "evaluacion") {
+      const e = await tx.evaluacion.findUnique({ where: { id }, include: { practica: { include: { alumno: true } } } });
+      return e?.pdf && puedeVerPractica(ctx, e.practica) ? e.pdf : null;
+    }
+    if (tipo === "cierre") {
+      const c = await tx.cierreAsistencia.findUnique({ where: { id } });
+      const ok = c && (ctx.rol === "CALIDAD" || ctx.rol === "DIRECCION" || (ctx.rol === "INSTITUCION" && ctx.institucionId === c.institucionId));
+      return ok ? c.pdf : null;
+    }
     return null;
   }).catch(() => null);
   if (!clave) return new Response("No encontrado", { status: 404 });
