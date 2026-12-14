@@ -53,8 +53,12 @@ Las migraciones se corren con el rol dueño: `DATABASE_URL=$DIRECT_URL npx prism
 
 ## Fases
 
-1. **Base (esta):** inicio de sesión, roles, multitenant, selector de prestador, Admin Ranvi, usuarios del prestador.
-2. Alumnos e instituciones: convenios, cupos, portal de la institución, documentos, ficha del alumno.
+1. **Base (lista):** inicio de sesión, roles, multitenant, selector de prestador, Admin Ranvi, usuarios del prestador.
+2. **Alumnos e instituciones (lista):** convenios, cupos, requisitos, portal de la institución (inscribir y subir documentos), revisión de documentos, habilitación automática, ficha y línea de tiempo del alumno.
 3. Asistencia y supervisión: marcaje con foto, validación, pautas, asistencia para pago.
 4. DP 4.2: reporte de acreditación, alertas por correo, dashboards y presentación.
 5. Admin Ranvi completo y puesta en producción.
+
+## Documentos
+
+Los archivos se guardan en `STORAGE_DIR` (por defecto `./almacenamiento`), cada uno bajo la carpeta de su prestador. Solo se descargan por `/archivos/...`, que revisa los mismos permisos que la ficha. Un documento nunca se borra: al corregirlo se crea una nueva versión. En producción se cambia el disco por un bucket en `src/lib/archivos.ts`.

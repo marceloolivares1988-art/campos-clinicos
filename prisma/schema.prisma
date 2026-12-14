@@ -147,6 +147,7 @@ model InstitucionEducacional {
   rut         String?
   tipo        String    @default("Universidad")
   contacto    String?
+  carreras    String[]
   prestador   Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
 
   convenios Convenio[]
@@ -185,7 +186,7 @@ model Cupo {
   servicio        Servicio  @relation(fields: [servicioId], references: [id], onDelete: Cascade)
 
   instituciones CupoInstitucion[]
-  practicas     Practica[]
+  practicas     PracticaCupo[]
 
   @@index([prestadorId])
 }
@@ -200,12 +201,25 @@ model CupoInstitucion {
   @@id([cupoId, institucionId])
 }
 
+// Cupos que ocupa una práctica (uno por cada servicio de rotación).
+model PracticaCupo {
+  practicaId  String   @db.Uuid
+  cupoId      String   @db.Uuid
+  prestadorId String   @db.Uuid
+  practica    Practica @relation(fields: [practicaId], references: [id], onDelete: Cascade)
+  cupo        Cupo     @relation(fields: [cupoId], references: [id])
+
+  @@id([practicaId, cupoId])
+  @@index([cupoId])
+}
+
 model Alumno {
   id             String                 @id @default(uuid()) @db.Uuid
   prestadorId    String                 @db.Uuid
   institucionId  String                 @db.Uuid
   rut            String
   nombre         String
+  email          String?
   carrera        String
   nivel          String
   fotoReferencia String?
@@ -221,14 +235,13 @@ model Practica {
   id          String         @id @default(uuid()) @db.Uuid
   prestadorId String         @db.Uuid
   alumnoId    String         @db.Uuid
-  cupoId      String?        @db.Uuid
-  servicios   String[]       // ids de servicios de rotación
+  servicios   String[]       // ids de servicios de rotación (uno por cupo tomado)
   inicio      DateTime       @db.Date
   termino     DateTime       @db.Date
   estado      EstadoPractica @default(INSCRITO)
   prestador   Prestador      @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
   alumno      Alumno         @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
-  cupo        Cupo?          @relation(fields: [cupoId], references: [id])
+  cupos       PracticaCupo[]
 
   documentos   DocumentoAlumno[]
   asistencias  Asistencia[]

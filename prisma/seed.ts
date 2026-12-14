@@ -2,6 +2,12 @@
 // Solo para desarrollo. Clave de todos los usuarios de ejemplo: demo1234
 import { PrismaClient, EstadoPractica, Rol, type Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+const ALMACEN = path.resolve(process.env.STORAGE_DIR ?? "almacenamiento");
+// PDF mínimo de una página que dice "Documento de ejemplo".
+const PDF_EJEMPLO = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj 4 0 obj<</Length 52>>stream\nBT /F1 24 Tf 72 700 Td (Documento de ejemplo) Tj ET\nendstream endobj 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
 
 const prisma = new PrismaClient();
 
@@ -48,32 +54,65 @@ async function main() {
     if (await prisma.prestador.findUnique({ where: { slug: d.slug } })) { console.log("ya existe", d.slug); continue; }
     const p = await prisma.prestador.create({ data: { nombre: d.nombre, slug: d.slug, tipo: d.tipo, estado: d.estado } });
 
-    const { servicios, insts, alumnos } = await conPrestador(p.id, async (tx) => {
+    const { servicios, insts, alumnos, demo } = await conPrestador(p.id, async (tx) => {
       const servicios = [];
       for (const [i, nombre] of [...DP42, ...d.otros].entries())
         servicios.push(await tx.servicio.create({ data: { prestadorId: p.id, nombre, esPuntoVerificacion: i < DP42.length } }));
       const insts = [];
       for (const [nombre, tipo, carreras, inicio, termino] of d.inst) {
-        const ins = await tx.institucionEducacional.create({ data: { prestadorId: p.id, nombre, tipo } });
-        await tx.convenio.create({ data: { prestadorId: p.id, institucionId: ins.id, inicio: new Date(inicio), termino: new Date(termino) } });
+        const ins = await tx.institucionEducacional.create({ data: { prestadorId: p.id, nombre, tipo, carreras } });
+        await tx.convenio.create({ data: { prestadorId: p.id, institucionId: ins.id, inicio: new Date(inicio), termino: new Date(termino), unidadCobro: "día" } });
         insts.push({ ins, carreras });
       }
+      const reqs = [];
       for (const nombre of ["Carné de identidad", "Currículum", "Certificado de vacunas", "Seguro escolar"])
-        await tx.requisito.create({ data: { prestadorId: p.id, nombre, origen: "hospital" } });
+        reqs.push(await tx.requisito.create({ data: { prestadorId: p.id, nombre, origen: nombre === "Certificado de vacunas" ? "pauta" : "hospital" } }));
 
-      const alumnos = [];
+      // Un archivo de ejemplo por prestador, que usan todos los documentos sembrados.
+      const clave = `${p.id}/ejemplo.pdf`;
+      await mkdir(path.join(ALMACEN, p.id), { recursive: true });
+      await writeFile(path.join(ALMACEN, clave), PDF_EJEMPLO);
+
       const clinicos = servicios.filter((s) => s.nombre !== "Dirección o gerencia");
+      const plan: { ins: (typeof insts)[number]["ins"]; carrera: string; sv: (typeof servicios)[number]; estado: EstadoPractica }[] = [];
       for (const [e, n] of d.est.entries()) for (let k = 0; k < n; k++) {
         const { ins, carreras } = elegir(insts);
-        const carrera = elegir(carreras);
-        const a = await tx.alumno.create({ data: { prestadorId: p.id, institucionId: ins.id, rut: rut(), nombre: `${elegir(NOMBRES)} ${elegir(APELLIDOS)} ${elegir(APELLIDOS)}`, carrera, nivel: carrera === "Medicina" ? "Internado" : "Práctica profesional" } });
-        const sv = elegir(clinicos);
-        const pr = await tx.practica.create({ data: { prestadorId: p.id, alumnoId: a.id, servicios: [sv.id], inicio: new Date("2026-12-01"), termino: new Date("2027-02-26"), estado: ESTADOS[e] } });
-        if (ESTADOS[e] === "EN_PRACTICA" && azar() < 0.15)
-          await tx.asistencia.create({ data: { prestadorId: p.id, practicaId: pr.id, servicioId: sv.id, tipo: "ENTRADA", fechaHora: new Date(), dispositivo: "ejemplo" } });
+        plan.push({ ins, carrera: elegir(carreras), sv: elegir(clinicos), estado: ESTADOS[e] });
+      }
+      // Cupos que alcanzan para lo inscrito, con algunos libres.
+      const grupos = new Map<string, typeof plan>();
+      for (const x of plan) { const k = `${x.sv.id}|${x.carrera}`; grupos.set(k, [...(grupos.get(k) ?? []), x]); }
+      const cupoDe = new Map<string, string>();
+      for (const [k, xs] of grupos) {
+        const [servicioId, carrera] = k.split("|");
+        const porCupo = xs.length > 6 ? 3 : 1;
+        const ocupan = xs.filter((x) => !["EVALUADO", "RECHAZADO"].includes(x.estado)).length;
+        const cantidad = Math.max(1, Math.ceil((ocupan + Math.floor(azar() * 3)) / porCupo));
+        const c = await tx.cupo.create({ data: { prestadorId: p.id, periodo: "2027-1", servicioId, carrera, nivel: carrera === "Medicina" ? "Internado" : "Práctica profesional", cantidad, alumnosPorCupo: porCupo } });
+        const conAcceso = insts.filter((i) => i.carreras.includes(carrera)).map((i) => i.ins.id);
+        await tx.cupoInstitucion.createMany({ data: conAcceso.map((institucionId) => ({ cupoId: c.id, institucionId, prestadorId: p.id })) });
+        cupoDe.set(k, c.id);
+      }
+
+      const alumnos = [];
+      for (const x of plan) {
+        const a = await tx.alumno.create({ data: { prestadorId: p.id, institucionId: x.ins.id, rut: rut(), nombre: `${elegir(NOMBRES)} ${elegir(APELLIDOS)} ${elegir(APELLIDOS)}`, carrera: x.carrera, nivel: x.carrera === "Medicina" ? "Internado" : "Práctica profesional" } });
+        const pr = await tx.practica.create({ data: { prestadorId: p.id, alumnoId: a.id, servicios: [x.sv.id], inicio: new Date("2026-12-01"), termino: new Date("2027-02-26"), estado: x.estado } });
+        await tx.practicaCupo.create({ data: { practicaId: pr.id, cupoId: cupoDe.get(`${x.sv.id}|${x.carrera}`)!, prestadorId: p.id } });
+        await tx.eventoAuditoria.create({ data: { prestadorId: p.id, entidad: "alumno", entidadId: a.id, accion: "inscribir", fechaHora: new Date("2026-11-20T12:00:00Z") } });
+        // Documentos coherentes con el estado.
+        const todos = ["EN_REVISION", "HABILITADO", "EN_PRACTICA", "EVALUADO"].includes(x.estado);
+        const subidos = todos ? reqs : x.estado === "DOCUMENTACION_PENDIENTE" ? reqs.slice(0, 1 + Math.floor(azar() * 3)) : [];
+        for (const [i, r] of subidos.entries()) {
+          const estado = x.estado === "EN_REVISION" ? "PENDIENTE" : todos ? "APROBADO" : i === 0 && azar() < 0.4 ? "RECHAZADO" : "PENDIENTE";
+          await tx.documentoAlumno.create({ data: { prestadorId: p.id, practicaId: pr.id, requisitoId: r.id, archivo: clave, estado, observacion: estado === "RECHAZADO" ? "El documento está vencido. Sube uno vigente." : null, revisadoEn: estado === "PENDIENTE" ? null : new Date() } });
+        }
+        if (x.estado === "EN_PRACTICA" && azar() < 0.15)
+          await tx.asistencia.create({ data: { prestadorId: p.id, practicaId: pr.id, servicioId: x.sv.id, tipo: "ENTRADA", fechaHora: new Date(), dispositivo: "ejemplo" } });
         alumnos.push(a);
       }
-      return { servicios, insts, alumnos };
+      const demo = alumnos[plan.findIndex((x) => x.estado === "EN_PRACTICA")] ?? alumnos[plan.findIndex((x) => x.estado === "DOCUMENTACION_PENDIENTE")] ?? alumnos[0];
+      return { servicios, insts, alumnos, demo };
     });
 
     // Una persona por rol, para probar cada vista.
@@ -82,7 +121,7 @@ async function main() {
       ["JEFE_SERVICIO", `jefe@${d.dom}.demo`, "Rodrigo Valenzuela", { servicioId: servicios.find((s) => s.nombre === "Medicina")!.id }],
       ["SERVICIO_DESTINO", `servicio@${d.dom}.demo`, "Carolina Pérez", { servicioId: servicios.find((s) => s.nombre === "Urgencia")!.id }],
       ["INSTITUCION", `universidad@${d.dom}.demo`, "Coordinación " + insts[0].ins.nombre, { institucionId: insts[0].ins.id }],
-      ["ALUMNO", `alumno@${d.dom}.demo`, alumnos[0]?.nombre ?? "Alumno de ejemplo", { alumnoId: alumnos[0]?.id }],
+      ["ALUMNO", `alumno@${d.dom}.demo`, demo?.nombre ?? "Alumno de ejemplo", { alumnoId: demo?.id }],
       ["DIRECCION", `direccion@${d.dom}.demo`, "Dirección médica", {}],
     ];
     for (const [rol, email, nombre, extra] of roles) {
