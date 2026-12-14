@@ -1,0 +1,375 @@
+// Módulo de Coordinación Docente y Gestión de Campos Clínicos
+// Multitenant: toda tabla con datos de un prestador lleva prestadorId y está
+// protegida por Row Level Security (ver prisma/rls.sql). Nada se comparte
+// entre prestadores: si un alumno rota en dos, se registra dos veces.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // rol de la aplicación (sujeto a RLS)
+  directUrl = env("DIRECT_URL") // rol dueño, solo para migraciones
+}
+
+enum EstadoPrestador {
+  ACTIVO
+  EN_IMPLEMENTACION
+  SUSPENDIDO
+}
+
+enum Rol {
+  CALIDAD // Calidad o encargado RAD
+  JEFE_SERVICIO
+  SERVICIO_DESTINO
+  INSTITUCION // coordinador de la institución educacional (acceso externo)
+  ALUMNO
+  DIRECCION // solo lectura de reportes
+}
+
+enum EstadoPractica {
+  INSCRITO
+  DOCUMENTACION_PENDIENTE
+  EN_REVISION
+  HABILITADO
+  EN_PRACTICA
+  EVALUADO
+  RECHAZADO
+}
+
+enum EstadoDocumento {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+}
+
+enum TipoMarca {
+  ENTRADA
+  SALIDA
+}
+
+enum EstadoValidacion {
+  PENDIENTE
+  VALIDADO
+  RECHAZADO
+}
+
+// ---------- Plataforma (sin prestador) ----------
+
+model Prestador {
+  id        String          @id @default(uuid()) @db.Uuid
+  nombre    String
+  slug      String          @unique // subdominio: <slug>.camposclinicos.cl
+  tipo      String          @default("Clínica")
+  estado    EstadoPrestador @default(EN_IMPLEMENTACION)
+  creadoEn  DateTime        @default(now())
+
+  membresias      Membresia[]
+  servicios       Servicio[]
+  instituciones   InstitucionEducacional[]
+  convenios       Convenio[]
+  cupos           Cupo[]
+  alumnos         Alumno[]
+  practicas       Practica[]
+  requisitos      Requisito[]
+  documentos      DocumentoAlumno[]
+  actividades     ActividadPermitida[]
+  asistencias     Asistencia[]
+  cierres         CierreAsistencia[]
+  pautas          PautaSupervision[]
+  evaluaciones    Evaluacion[]
+  notificaciones  Notificacion[]
+  auditoria       EventoAuditoria[]
+}
+
+model Usuario {
+  id            String      @id @default(uuid()) @db.Uuid
+  email         String      @unique
+  nombre        String
+  passwordHash  String
+  esAdminRanvi  Boolean     @default(false)
+  activo        Boolean     @default(true)
+  creadoEn      DateTime    @default(now())
+
+  membresias Membresia[]
+  sesiones   Sesion[]
+}
+
+model Sesion {
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique
+  usuarioId  String   @db.Uuid
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  expiraEn   DateTime
+  creadaEn   DateTime @default(now())
+}
+
+// Un usuario puede pertenecer a varios prestadores, con un rol en cada uno.
+model Membresia {
+  id            String    @id @default(uuid()) @db.Uuid
+  usuarioId     String    @db.Uuid
+  prestadorId   String    @db.Uuid
+  rol           Rol
+  // Para INSTITUCION: la institución que coordina. Para ALUMNO: su ficha.
+  institucionId String?   @db.Uuid
+  alumnoId      String?   @db.Uuid
+  // Para JEFE_SERVICIO y SERVICIO_DESTINO: el servicio a cargo.
+  servicioId    String?   @db.Uuid
+  activo        Boolean   @default(true)
+
+  usuario   Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  prestador Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, prestadorId, rol])
+  @@index([prestadorId])
+}
+
+// ---------- Datos de cada prestador (RLS) ----------
+
+model Servicio {
+  id                  String    @id @default(uuid()) @db.Uuid
+  prestadorId         String    @db.Uuid
+  nombre              String
+  esPuntoVerificacion Boolean   @default(false) // cuenta para DP 4.2
+  prestador           Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  cupos       Cupo[]
+  asistencias Asistencia[]
+
+  @@unique([prestadorId, nombre])
+}
+
+model InstitucionEducacional {
+  id          String    @id @default(uuid()) @db.Uuid
+  prestadorId String    @db.Uuid
+  nombre      String
+  rut         String?
+  tipo        String    @default("Universidad")
+  contacto    String?
+  prestador   Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  convenios Convenio[]
+  alumnos   Alumno[]
+  cierres   CierreAsistencia[]
+  cupos     CupoInstitucion[]
+
+  @@unique([prestadorId, nombre])
+}
+
+model Convenio {
+  id            String                 @id @default(uuid()) @db.Uuid
+  prestadorId   String                 @db.Uuid
+  institucionId String                 @db.Uuid
+  inicio        DateTime               @db.Date
+  termino       DateTime               @db.Date
+  unidadCobro   String?                // día, hora o alumno-mes (por definir)
+  valor         Decimal?               @db.Decimal(12, 2)
+  pdfFirmado    String?
+  prestador     Prestador              @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  institucion   InstitucionEducacional @relation(fields: [institucionId], references: [id], onDelete: Cascade)
+
+  @@index([prestadorId, institucionId])
+}
+
+model Cupo {
+  id              String    @id @default(uuid()) @db.Uuid
+  prestadorId     String    @db.Uuid
+  periodo         String    // ej. 2027-1
+  servicioId      String    @db.Uuid
+  carrera         String
+  nivel           String
+  cantidad        Int
+  alumnosPorCupo  Int       @default(1)
+  prestador       Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  servicio        Servicio  @relation(fields: [servicioId], references: [id], onDelete: Cascade)
+
+  instituciones CupoInstitucion[]
+  practicas     Practica[]
+
+  @@index([prestadorId])
+}
+
+model CupoInstitucion {
+  cupoId        String                 @db.Uuid
+  institucionId String                 @db.Uuid
+  prestadorId   String                 @db.Uuid
+  cupo          Cupo                   @relation(fields: [cupoId], references: [id], onDelete: Cascade)
+  institucion   InstitucionEducacional @relation(fields: [institucionId], references: [id], onDelete: Cascade)
+
+  @@id([cupoId, institucionId])
+}
+
+model Alumno {
+  id             String                 @id @default(uuid()) @db.Uuid
+  prestadorId    String                 @db.Uuid
+  institucionId  String                 @db.Uuid
+  rut            String
+  nombre         String
+  carrera        String
+  nivel          String
+  fotoReferencia String?
+  prestador      Prestador              @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  institucion    InstitucionEducacional @relation(fields: [institucionId], references: [id])
+
+  practicas Practica[]
+
+  @@unique([prestadorId, rut])
+}
+
+model Practica {
+  id          String         @id @default(uuid()) @db.Uuid
+  prestadorId String         @db.Uuid
+  alumnoId    String         @db.Uuid
+  cupoId      String?        @db.Uuid
+  servicios   String[]       // ids de servicios de rotación
+  inicio      DateTime       @db.Date
+  termino     DateTime       @db.Date
+  estado      EstadoPractica @default(INSCRITO)
+  prestador   Prestador      @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  alumno      Alumno         @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  cupo        Cupo?          @relation(fields: [cupoId], references: [id])
+
+  documentos   DocumentoAlumno[]
+  asistencias  Asistencia[]
+  evaluaciones Evaluacion[]
+
+  @@index([prestadorId, estado])
+}
+
+model Requisito {
+  id             String    @id @default(uuid()) @db.Uuid
+  prestadorId    String    @db.Uuid
+  nombre         String
+  origen         String    @default("hospital") // pauta | hospital
+  obligatorio    Boolean   @default(true)
+  vigenciaDias   Int?
+  serviciosIds   String[]  // a qué servicios aplica (vacío = todos)
+  prestador      Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  documentos DocumentoAlumno[]
+}
+
+// Versionado: no se borra, se reemplaza (version + reemplazadoPor).
+model DocumentoAlumno {
+  id           String          @id @default(uuid()) @db.Uuid
+  prestadorId  String          @db.Uuid
+  practicaId   String          @db.Uuid
+  requisitoId  String          @db.Uuid
+  archivo      String
+  version      Int             @default(1)
+  vigente      Boolean         @default(true)
+  cargadoEn    DateTime        @default(now())
+  estado       EstadoDocumento @default(PENDIENTE)
+  observacion  String?
+  revisorId    String?         @db.Uuid
+  revisadoEn   DateTime?
+  prestador    Prestador       @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  practica     Practica        @relation(fields: [practicaId], references: [id], onDelete: Cascade)
+  requisito    Requisito       @relation(fields: [requisitoId], references: [id])
+
+  @@index([prestadorId, practicaId])
+}
+
+model ActividadPermitida {
+  id                 String    @id @default(uuid()) @db.Uuid
+  prestadorId        String    @db.Uuid
+  carrera            String
+  nivel              String
+  procedimiento      String
+  nivelSupervision   String
+  prestador          Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+}
+
+model Asistencia {
+  id            String           @id @default(uuid()) @db.Uuid
+  prestadorId   String           @db.Uuid
+  practicaId    String           @db.Uuid
+  servicioId    String           @db.Uuid
+  tipo          TipoMarca
+  fechaHora     DateTime
+  foto          String?
+  dispositivo   String?
+  estado        EstadoValidacion @default(PENDIENTE)
+  validadoPorId String?          @db.Uuid
+  validadoEn    DateTime?
+  prestador     Prestador        @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  practica      Practica         @relation(fields: [practicaId], references: [id], onDelete: Cascade)
+  servicio      Servicio         @relation(fields: [servicioId], references: [id])
+
+  @@index([prestadorId, estado])
+}
+
+// Un mes cerrado no se modifica.
+model CierreAsistencia {
+  id                String                 @id @default(uuid()) @db.Uuid
+  prestadorId       String                 @db.Uuid
+  institucionId     String                 @db.Uuid
+  mes               String                 // AAAA-MM
+  alumnos           Int
+  diasValidados     Int
+  horasValidadas    Decimal                @db.Decimal(8, 2)
+  pdf               String?
+  cerradoPorId      String                 @db.Uuid
+  cerradoEn         DateTime               @default(now())
+  conformidadPorId  String?                @db.Uuid
+  conformidadEn     DateTime?
+  prestador         Prestador              @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  institucion       InstitucionEducacional @relation(fields: [institucionId], references: [id])
+
+  @@unique([prestadorId, institucionId, mes])
+}
+
+model PautaSupervision {
+  id                    String    @id @default(uuid()) @db.Uuid
+  prestadorId           String    @db.Uuid
+  nombre                String
+  version               Int       @default(1)
+  items                 Json
+  puntosVerificacionIds String[]
+  prestador             Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  evaluaciones Evaluacion[]
+}
+
+model Evaluacion {
+  id           String           @id @default(uuid()) @db.Uuid
+  prestadorId  String           @db.Uuid
+  practicaId   String           @db.Uuid
+  pautaId      String           @db.Uuid
+  evaluadorId  String           @db.Uuid
+  rolEvaluador Rol
+  fecha        DateTime         @default(now())
+  resultado    Json
+  pdf          String?
+  cerrada      Boolean          @default(false)
+  prestador    Prestador        @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+  practica     Practica         @relation(fields: [practicaId], references: [id], onDelete: Cascade)
+  pauta        PautaSupervision @relation(fields: [pautaId], references: [id])
+}
+
+model Notificacion {
+  id             String    @id @default(uuid()) @db.Uuid
+  prestadorId    String    @db.Uuid
+  destinatario   String
+  canal          String    @default("correo")
+  evento         String
+  enviadaEn      DateTime?
+  estado         String    @default("pendiente")
+  prestador      Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+}
+
+model EventoAuditoria {
+  id          String    @id @default(uuid()) @db.Uuid
+  prestadorId String    @db.Uuid
+  entidad     String
+  entidadId   String
+  accion      String
+  usuarioId   String?   @db.Uuid
+  fechaHora   DateTime  @default(now())
+  antes       Json?
+  despues     Json?
+  prestador   Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@index([prestadorId, entidad, entidadId])
+}

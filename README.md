@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Campos Clínicos · CleverSalud
 
-## Getting Started
+Módulo de Coordinación Docente y Gestión de Campos Clínicos, con la evidencia que pide la pauta de acreditación **DP 4.2**.
 
-First, run the development server:
+Es **multitenant**: cada prestador (clínica, hospital o centro médico) tiene sus datos separados y **nada se comparte** entre prestadores. Si un alumno rota en dos, la institución lo registra en cada uno.
+
+## Tecnología
+
+- Next.js 15 (App Router, Server Actions) + TypeScript
+- PostgreSQL 16 + Prisma 6
+- Aislamiento por prestador con **Row Level Security** de PostgreSQL
+
+## Cómo se separan los datos
+
+- Toda tabla con datos de un prestador tiene `prestadorId` y una política RLS (`prisma/migrations/*_rls`).
+- La aplicación se conecta con el rol `cc_app`, que **no** es dueño de las tablas, y las tablas usan `FORCE ROW LEVEL SECURITY`.
+- Todo acceso a esas tablas pasa por `conPrestador(prestadorId, tx => …)` (`src/lib/db.ts`), que fija `app.prestador_id` solo para esa transacción. Sin ese valor, la base no devuelve ni acepta filas.
+- La auditoría solo se agrega (no se edita ni se borra) y un mes de asistencia cerrado no se puede modificar.
+- `npm run test:rls` prueba todo lo anterior contra la base.
+
+## Roles
+
+| Rol | Ve |
+|---|---|
+| Calidad / encargado RAD | Todo el módulo de su prestador y la configuración de usuarios |
+| Jefe de servicio | Alumnos, asistencia, supervisión |
+| Servicio de destino | Alumnos (revisión de documentos) |
+| Institución educacional | Portal: sus alumnos, inscripción, asistencia |
+| Alumno o médico en práctica | Marcar asistencia y su ficha |
+| Dirección o gerencia | Solo lectura de reportes y dashboards |
+| Admin Ranvi | Administración de la plataforma (crear prestadores) |
+
+Una persona puede tener roles en varios prestadores y cambia entre ellos desde la barra lateral.
+
+## Puesta en marcha local
 
 ```bash
+npm install
+cp .env.example .env       # completa las dos conexiones
+npx prisma migrate deploy  # con DATABASE_URL apuntando al rol dueño (ver abajo)
+npm run db:seed            # datos de ejemplo de 4 clínicas
+npm run test:rls
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Las migraciones se corren con el rol dueño: `DATABASE_URL=$DIRECT_URL npx prisma migrate deploy`. La migración RLS crea el rol `cc_app` si no existe (el rol dueño necesita permiso `CREATEROLE`, o créalo antes a mano).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Usuarios de ejemplo (solo desarrollo, clave `demo1234`)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `admin@ranvi.demo` — Admin Ranvi
+- `calidad@penuelas.demo`, `jefe@…`, `servicio@…`, `universidad@…`, `alumno@…`, `direccion@…` — un usuario por rol en cada clínica (`penuelas`, `rancagua`, `machali`, `barnechea`)
+- `calidad@red.demo` — Calidad en dos clínicas, para probar el cambio de prestador
 
-## Learn More
+## Fases
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. **Base (esta):** inicio de sesión, roles, multitenant, selector de prestador, Admin Ranvi, usuarios del prestador.
+2. Alumnos e instituciones: convenios, cupos, portal de la institución, documentos, ficha del alumno.
+3. Asistencia y supervisión: marcaje con foto, validación, pautas, asistencia para pago.
+4. DP 4.2: reporte de acreditación, alertas por correo, dashboards y presentación.
+5. Admin Ranvi completo y puesta en producción.
