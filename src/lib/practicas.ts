@@ -37,9 +37,9 @@ export async function recalcularEstado(tx: Tx, prestadorId: string, practicaId: 
 
   // Avisos del flujo (se envían por correo en la fase 4).
   const avisos: Prisma.NotificacionCreateManyInput[] = [];
-  if (nuevo === "EN_REVISION") avisos.push({ prestadorId, destinatario: `servicio:${p.servicios.join(",")}`, canal: "sistema", evento: `Documentos completos de ${p.alumno.nombre}: listos para revisar` });
-  if (nuevo === "DOCUMENTACION_PENDIENTE" && p.estado === "EN_REVISION") avisos.push({ prestadorId, destinatario: `institucion:${p.alumno.institucionId}`, canal: "sistema", evento: `Documentos rechazados de ${p.alumno.nombre}: hay que corregirlos` });
-  if (nuevo === "HABILITADO") avisos.push({ prestadorId, destinatario: `institucion:${p.alumno.institucionId}`, canal: "sistema", evento: `${p.alumno.nombre} quedó habilitado para su práctica` });
+  if (nuevo === "EN_REVISION") avisos.push({ prestadorId, destinatario: `servicio:${p.servicios.join(",")}`, canal: "correo", evento: `Documentos completos de ${p.alumno.nombre}: listos para revisar` });
+  if (nuevo === "DOCUMENTACION_PENDIENTE" && p.estado === "EN_REVISION") avisos.push({ prestadorId, destinatario: `institucion:${p.alumno.institucionId}`, canal: "correo", evento: `Documentos rechazados de ${p.alumno.nombre}: hay que corregirlos` });
+  if (nuevo === "HABILITADO") avisos.push({ prestadorId, destinatario: `institucion:${p.alumno.institucionId}`, canal: "correo", evento: `${p.alumno.nombre} quedó habilitado para su práctica` });
   if (avisos.length) await tx.notificacion.createMany({ data: avisos });
   return nuevo;
 }

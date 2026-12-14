@@ -64,6 +64,7 @@ model Prestador {
   tipo      String          @default("Clínica")
   estado    EstadoPrestador @default(EN_IMPLEMENTACION)
   creadoEn  DateTime        @default(now())
+  correoPrueba String?      // casilla para los correos de prueba de las alertas
 
   membresias      Membresia[]
   servicios       Servicio[]
@@ -81,6 +82,9 @@ model Prestador {
   evaluaciones    Evaluacion[]
   notificaciones  Notificacion[]
   auditoria       EventoAuditoria[]
+  alertaReglas    AlertaRegla[]
+  alertaEnvios    AlertaEnvio[]
+  paneles         PanelGrafico[]
 }
 
 model Usuario {
@@ -132,6 +136,8 @@ model Servicio {
   prestadorId         String    @db.Uuid
   nombre              String
   esPuntoVerificacion Boolean   @default(false) // cuenta para DP 4.2
+  // Dirección o gerencia: punto de verificación que solo mide los elementos 1 y 2.
+  esDireccion         Boolean   @default(false)
   // Código del QR fijo del servicio; Calidad lo puede renovar.
   codigoQr            String    @default(dbgenerated("replace((gen_random_uuid())::text, '-'::text, ''::text)"))
   prestador           Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
@@ -293,7 +299,10 @@ model ActividadPermitida {
   nivel              String
   procedimiento      String
   nivelSupervision   String
+  creadaEn           DateTime  @default(now())
   prestador          Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@index([prestadorId, carrera, nivel])
 }
 
 model Asistencia {
@@ -370,9 +379,62 @@ model Notificacion {
   destinatario   String
   canal          String    @default("correo")
   evento         String
+  enlace         String?   // ruta dentro del sistema a la que lleva el correo
+  creadaEn       DateTime  @default(now())
   enviadaEn      DateTime?
-  estado         String    @default("pendiente")
+  estado         String    @default("pendiente") // pendiente | enviado | sin_servicio | sin_destinatario | error
+  detalle        String?
   prestador      Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@index([prestadorId, estado])
+}
+
+// Alertas DP 4.2: una regla por tipo de alerta, con su plantilla de correo editable.
+model AlertaRegla {
+  id           String    @id @default(uuid()) @db.Uuid
+  prestadorId  String    @db.Uuid
+  clave        String    // global | punto_bajo | punto_riesgo | em12 | em3 | em4 | resumen
+  activa       Boolean   @default(true)
+  destinos     String[]  // roles: CALIDAD, DIRECCION, JEFE_SERVICIO
+  copia        String[]  // correos adicionales
+  asunto       String
+  cuerpo       String
+  boton        String
+  cuando       String
+  editadaEn    DateTime?
+  prestador    Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@unique([prestadorId, clave])
+}
+
+// Historial de alertas enviadas. `firma` evita repetir la misma alerta el mismo día.
+model AlertaEnvio {
+  id           String    @id @default(uuid()) @db.Uuid
+  prestadorId  String    @db.Uuid
+  clave        String
+  firma        String
+  asunto       String
+  para         String
+  estado       String    // enviado | sin_servicio | sin_destinatario | error
+  prueba       Boolean   @default(false)
+  detalle      String?
+  fechaHora    DateTime  @default(now())
+  prestador    Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@index([prestadorId, fechaHora])
+  @@index([prestadorId, firma])
+}
+
+// Gráficos guardados en el panel personal de cada usuario.
+model PanelGrafico {
+  id           String    @id @default(uuid()) @db.Uuid
+  prestadorId  String    @db.Uuid
+  usuarioId    String    @db.Uuid
+  orden        Int       @default(0)
+  config       Json
+  prestador    Prestador @relation(fields: [prestadorId], references: [id], onDelete: Cascade)
+
+  @@index([prestadorId, usuarioId])
 }
 
 model EventoAuditoria {

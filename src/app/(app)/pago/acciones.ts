@@ -36,7 +36,7 @@ export async function cerrarMes(_: Resultado, fd: FormData): Promise<Resultado> 
     const clave = await guardarBytes(ctx.prestador.id, pdf, "pdf");
     const c = await tx.cierreAsistencia.create({ data: { prestadorId: ctx.prestador.id, institucionId, mes, alumnos: res.conAsistencia, diasValidados: res.dias, horasValidadas: res.horas, pdf: clave, cerradoPorId: ctx.usuario.id, cerradoEn: ahora } });
     await auditar(tx, { prestadorId: ctx.prestador.id, entidad: "cierre", entidadId: c.id, accion: "cerrar", usuarioId: ctx.usuario.id, despues: { mes, institucion: ins.nombre, dias: res.dias, horas: res.horas } });
-    await tx.notificacion.create({ data: { prestadorId: ctx.prestador.id, destinatario: `institucion:${institucionId}`, canal: "sistema", evento: `Asistencia de ${nombreMes(mes)} cerrada: falta tu conformidad` } });
+    await tx.notificacion.create({ data: { prestadorId: ctx.prestador.id, destinatario: `institucion:${institucionId}`, canal: "correo", evento: `Asistencia de ${nombreMes(mes)} cerrada: falta tu conformidad`, enlace: "/portal-asistencia" } });
     return { ok: `${nombreMes(mes)} cerrado para ${ins.nombre}. La universidad ya puede dar su conformidad.` };
   });
   revalidatePath("/pago");

@@ -56,7 +56,11 @@ Las migraciones se corren con el rol dueño: `DATABASE_URL=$DIRECT_URL npx prism
 1. **Base (lista):** inicio de sesión, roles, multitenant, selector de prestador, Admin Ranvi, usuarios del prestador.
 2. **Alumnos e instituciones (lista):** convenios, cupos, requisitos, portal de la institución (inscribir y subir documentos), revisión de documentos, habilitación automática, ficha y línea de tiempo del alumno.
 3. **Asistencia y supervisión (lista):** QR fijo por servicio (renovable), marcaje con foto desde el teléfono, validación diaria del jefe, pautas versionadas, evaluaciones con PDF firmado (usuario, rol, fecha y hora), cierre mensual por institución con lista en PDF, conformidad de la universidad.
-4. DP 4.2: reporte de acreditación, alertas por correo, dashboards y presentación.
+4. **DP 4.2, alertas y dashboards (lista):** actividades permitidas por carrera y nivel, reporte de cumplimiento por punto de verificación (EM 1 a 4, umbral 75 %) con PDF para la visita, alertas por correo con plantillas editables, vista previa, prueba e historial, correos de los flujos (invitaciones, documentos, cierres, recordatorio de asistencia a las 20:00), dashboards de arrastrar campos con panel personal, "Presentar" por gráfico y "Hacer presentación" de 9 láminas.
+
+### Tarea programada y correo
+
+Las alertas y la cola de correos se procesan llamando cada 10 a 15 minutos a `/api/cron` con el encabezado `Authorization: Bearer $CRON_SECRET`. Cada alerta decide si toca según su "Cuándo se envía" y no se repite el mismo día (o la misma semana o mes en los resúmenes). El correo sale por SMTP (`SMTP_URL`, `MAIL_FROM`); sin esa configuración todo se calcula y queda en el historial como "sin servicio de correo". Ver `.env.example`.
 5. Admin Ranvi completo y puesta en producción.
 
 ## Documentos

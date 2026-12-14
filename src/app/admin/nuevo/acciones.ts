@@ -1,4 +1,5 @@
 "use server";
+import { invitar } from "@/lib/usuarios";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -33,8 +34,9 @@ export async function crearPrestador(_: Resultado, fd: FormData): Promise<Result
   await prisma.membresia.create({ data: { usuarioId: u.id, prestadorId: p.id, rol: "CALIDAD" } });
   await conPrestador(p.id, async (tx) => {
     // Los 6 puntos de verificación DP 4.2 vienen creados; Calidad agrega el resto de los servicios.
-    await tx.servicio.createMany({ data: PUNTOS_DP42.map((nombre) => ({ prestadorId: p.id, nombre, esPuntoVerificacion: true })) });
+    await tx.servicio.createMany({ data: PUNTOS_DP42.map((nombre, i) => ({ prestadorId: p.id, nombre, esPuntoVerificacion: true, esDireccion: i === 0 })) });
     await auditar(tx, { prestadorId: p.id, entidad: "prestador", entidadId: p.id, accion: "crear", usuarioId: admin.id, despues: d.data });
   });
+  await invitar({ prestadorId: p.id, email: d.data.adminEmail, nombre: u.nombre, rol: "CALIDAD", clave });
   return { ok: `${p.nombre} quedó creado. ${d.data.adminEmail} entra como Calidad.`, clave };
 }

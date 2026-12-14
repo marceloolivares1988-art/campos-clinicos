@@ -22,13 +22,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * modificar filas del prestador indicado. Fuera de esta función, las tablas de
  * un prestador no devuelven nada.
  */
-export async function conPrestador<T>(prestadorId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function conPrestador<T>(prestadorId: string, fn: (tx: Tx) => Promise<T>, timeout = 10_000): Promise<T> {
   if (!UUID.test(prestadorId)) throw new Error("prestadorId inválido");
   return prisma.$transaction(async (tx) => {
     // `true` = solo para esta transacción; se borra al terminar.
     await tx.$executeRaw`SELECT set_config('app.prestador_id', ${prestadorId}, true)`;
     return fn(tx);
-  });
+  }, { timeout, maxWait: 10_000 });
 }
 
 /** Registra un evento de auditoría (base de la línea de tiempo del alumno). */

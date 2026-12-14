@@ -28,17 +28,25 @@ const ESTADOS: EstadoPractica[] = ["INSCRITO", "DOCUMENTACION_PENDIENTE", "EN_RE
 const DP42 = ["Dirección o gerencia", "PQ (pabellón)", "Medicina", "Pediatría", "Obstetricia", "Urgencia"];
 
 type Inst = [nombre: string, tipo: string, carreras: string[], inicio: string, termino: string];
-type Def = { nombre: string; slug: string; tipo: string; estado: "ACTIVO" | "EN_IMPLEMENTACION"; dom: string; est: number[]; otros: string[]; inst: Inst[] };
+// dp: datos que mueven el cumplimiento DP 4.2 de cada prestador (para que los 4 se vean distintos).
+// sinActs: carreras sin listado de actividades; evalFalta: servicios con evaluaciones atrasadas;
+// sinPauta: puntos sin pauta de supervisión; porDefinir: carrera con una actividad sin nivel de supervisión.
+type Dp = { sinActs: string[]; evalFalta: string[]; sinPauta: string[]; porDefinir?: string };
+type Def = { nombre: string; slug: string; tipo: string; estado: "ACTIVO" | "EN_IMPLEMENTACION"; dom: string; est: number[]; otros: string[]; inst: Inst[]; dp: Dp };
 
 const PRESTADORES: Def[] = [
   { nombre: "Clínica Mirador de Peñuelas · CleverSalud", slug: "miradorpenuelas", tipo: "Clínica", estado: "ACTIVO", dom: "penuelas", est: [9, 21, 14, 11, 72, 19, 2], otros: ["Cirugía", "UCI adulto", "Neonatología"],
-    inst: [["Universidad de Valparaíso", "Universidad", ["Medicina", "Enfermería", "Obstetricia"], "2025-01-01", "2027-12-31"], ["Pontificia Universidad Católica de Valparaíso", "Universidad", ["Medicina", "Kinesiología"], "2024-03-01", "2027-02-28"], ["Universidad Andrés Bello", "Universidad", ["Enfermería", "Nutrición"], "2026-01-01", "2028-12-31"], ["Universidad de Viña del Mar", "Universidad", ["Kinesiología", "TENS"], "2025-07-01", "2027-06-30"], ["Instituto Profesional AIEP", "Instituto profesional", ["TENS"], "2024-01-01", "2026-11-30"]] },
+    inst: [["Universidad de Valparaíso", "Universidad", ["Medicina", "Enfermería", "Obstetricia"], "2025-01-01", "2027-12-31"], ["Pontificia Universidad Católica de Valparaíso", "Universidad", ["Medicina", "Kinesiología"], "2024-03-01", "2027-02-28"], ["Universidad Andrés Bello", "Universidad", ["Enfermería", "Nutrición"], "2026-01-01", "2028-12-31"], ["Universidad de Viña del Mar", "Universidad", ["Kinesiología", "TENS"], "2025-07-01", "2027-06-30"], ["Instituto Profesional AIEP", "Instituto profesional", ["TENS"], "2024-01-01", "2026-11-30"]],
+    dp: { sinActs: ["Nutrición"], evalFalta: ["Medicina"], sinPauta: ["Obstetricia"] } },
   { nombre: "CleverSalud Medicina Inteligente Rancagua", slug: "rancagua", tipo: "Centro médico", estado: "ACTIVO", dom: "rancagua", est: [3, 5, 4, 3, 23, 3, 0], otros: ["Imagenología"],
-    inst: [["Universidad de O'Higgins", "Universidad", ["Medicina", "Enfermería", "Obstetricia"], "2025-03-01", "2028-02-28"], ["INACAP Rancagua", "Instituto profesional", ["TENS"], "2026-01-01", "2027-12-31"], ["Universidad Santo Tomás", "Universidad", ["Kinesiología", "Nutrición"], "2024-04-01", "2027-01-31"]] },
+    inst: [["Universidad de O'Higgins", "Universidad", ["Medicina", "Enfermería", "Obstetricia"], "2025-03-01", "2028-02-28"], ["INACAP Rancagua", "Instituto profesional", ["TENS"], "2026-01-01", "2027-12-31"], ["Universidad Santo Tomás", "Universidad", ["Kinesiología", "Nutrición"], "2024-04-01", "2027-01-31"]],
+    dp: { sinActs: [], evalFalta: ["Urgencia"], sinPauta: [] } },
   { nombre: "Clínica Vista a Machalí · CleverSalud", slug: "vistamachali", tipo: "Clínica", estado: "ACTIVO", dom: "machali", est: [4, 8, 6, 5, 31, 4, 0], otros: [],
-    inst: [["Universidad de Aconcagua", "Universidad", ["Medicina", "Enfermería", "Obstetricia"], "2026-01-01", "2028-12-31"], ["Universidad de O'Higgins", "Universidad", ["Medicina", "Kinesiología"], "2024-03-01", "2027-06-30"], ["Instituto Profesional AIEP", "Instituto profesional", ["TENS"], "2024-01-01", "2026-11-30"]] },
+    inst: [["Universidad de Aconcagua", "Universidad", ["Medicina", "Enfermería", "Obstetricia"], "2026-01-01", "2028-12-31"], ["Universidad de O'Higgins", "Universidad", ["Medicina", "Kinesiología"], "2024-03-01", "2027-06-30"], ["Instituto Profesional AIEP", "Instituto profesional", ["TENS"], "2024-01-01", "2026-11-30"]],
+    dp: { sinActs: ["Kinesiología"], evalFalta: ["Medicina", "Pediatría"], sinPauta: [], porDefinir: "Medicina" } },
   { nombre: "Clínica CleverSalud Barnechea", slug: "barnechea", tipo: "Clínica", estado: "EN_IMPLEMENTACION", dom: "barnechea", est: [6, 3, 1, 0, 0, 0, 0], otros: [],
-    inst: [["Universidad de los Andes", "Universidad", ["Medicina", "Kinesiología"], "2026-12-01", "2029-11-30"], ["Universidad Mayor", "Universidad", ["Enfermería"], "2026-12-01", "2028-11-30"], ["Duoc UC", "Instituto profesional", ["TENS"], "2026-12-01", "2026-12-01"]] },
+    inst: [["Universidad de los Andes", "Universidad", ["Medicina", "Kinesiología"], "2026-12-01", "2029-11-30"], ["Universidad Mayor", "Universidad", ["Enfermería"], "2026-12-01", "2028-11-30"], ["Duoc UC", "Instituto profesional", ["TENS"], "2026-12-01", "2026-12-01"]],
+    dp: { sinActs: ["Kinesiología", "TENS"], evalFalta: [], sinPauta: [] } },
 ];
 
 const rut = () => { const n = 18_000_000 + Math.floor(azar() * 4_000_000); let s = 0, m = 2; for (const d of String(n).split("").reverse()) { s += +d * m; m = m === 7 ? 2 : m + 1; } const v = 11 - (s % 11); return `${n.toLocaleString("es-CL")}-${v === 11 ? 0 : v === 10 ? "K" : v}`; };
@@ -57,7 +65,7 @@ async function main() {
     const { servicios, insts, alumnos, demo } = await conPrestador(p.id, async (tx) => {
       const servicios = [];
       for (const [i, nombre] of [...DP42, ...d.otros].entries())
-        servicios.push(await tx.servicio.create({ data: { prestadorId: p.id, nombre, esPuntoVerificacion: i < DP42.length } }));
+        servicios.push(await tx.servicio.create({ data: { prestadorId: p.id, nombre, esPuntoVerificacion: i < DP42.length, esDireccion: i === 0 } }));
       const insts = [];
       for (const [nombre, tipo, carreras, inicio, termino] of d.inst) {
         const ins = await tx.institucionEducacional.create({ data: { prestadorId: p.id, nombre, tipo, carreras } });
@@ -112,13 +120,33 @@ async function main() {
         practicas.push(pr);
       }
       // Pauta de supervisión de ejemplo (aplica a todos los puntos de verificación).
-      await tx.pautaSupervision.create({ data: { prestadorId: p.id, nombre: "Pauta de supervisión de práctica clínica", items: [
+      const conPauta = d.dp.sinPauta.length ? servicios.filter((s) => s.esPuntoVerificacion && !d.dp.sinPauta.includes(s.nombre)).map((s) => s.id) : [];
+      const pauta = await tx.pautaSupervision.create({ data: { prestadorId: p.id, nombre: "Pauta de supervisión de práctica clínica", items: [
         "Se presenta puntual y con el uniforme y la identificación correctos",
         "Realiza la higiene de manos según el protocolo institucional",
         "Identifica correctamente al paciente antes de cada procedimiento",
         "Realiza solo los procedimientos permitidos para su carrera y nivel",
         "Registra en la ficha clínica bajo supervisión",
-      ], puntosVerificacionIds: [] } });
+      ], puntosVerificacionIds: conPauta } });
+
+      // Actividades permitidas por carrera y nivel (DP 4.2, EM 1 y 2).
+      const ACTS: Record<string, string[]> = {
+        Medicina: ["Anamnesis y examen físico completo", "Indicaciones médicas con firma del tutor", "Procedimientos menores: sutura simple y punción venosa", "Presentación de pacientes en visita"],
+        Enfermería: ["Control de signos vitales", "Administración de medicamentos orales y endovenosos", "Curaciones simples y avanzadas", "Instalación de vía venosa periférica"],
+        Obstetricia: ["Control prenatal", "Monitoreo fetal", "Atención del parto normal con matrona presente"],
+        Kinesiología: ["Kinesiterapia respiratoria", "Movilización precoz del paciente hospitalizado"],
+        Nutrición: ["Evaluación nutricional", "Indicación de régimen bajo supervisión"],
+        TENS: ["Control de signos vitales", "Aseo y confort del paciente", "Traslado de pacientes"],
+      };
+      const carrerasConAlumnos = [...new Set(plan.map((x) => x.carrera))];
+      for (const c of carrerasConAlumnos) {
+        if (d.dp.sinActs.includes(c)) continue;
+        const nivel = c === "Medicina" ? "Internado" : "Práctica profesional";
+        await tx.actividadPermitida.createMany({ data: (ACTS[c] ?? ["Actividades de observación clínica"]).map((procedimiento, i) => ({
+          prestadorId: p.id, carrera: c, nivel, procedimiento,
+          nivelSupervision: d.dp.porDefinir === c && i === 0 ? "Por definir" : i === 0 ? "Indirecta: el tutor está disponible en el servicio" : "Directa: el tutor está presente",
+        })) });
+      }
 
       // Asistencia desde noviembre para quienes están en práctica: días hábiles hasta ayer validados, ayer pendiente.
       const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
@@ -138,6 +166,17 @@ async function main() {
         }
       });
       await tx.asistencia.createMany({ data: marcas });
+
+      // Evaluaciones periódicas: al día, salvo en los servicios marcados como atrasados.
+      const evals: Prisma.EvaluacionCreateManyInput[] = [];
+      plan.forEach((x, i) => {
+        if (x.estado !== "EN_PRACTICA" && x.estado !== "EVALUADO") return;
+        if (d.dp.evalFalta.includes(x.sv.nombre) && azar() < 0.5) return;
+        const fecha = new Date(Date.now() - (4 + Math.floor(azar() * 22)) * 86_400_000);
+        evals.push({ prestadorId: p.id, practicaId: practicas[i].id, pautaId: pauta.id, evaluadorId: p.id, rolEvaluador: "JEFE_SERVICIO", fecha, cerrada: true, pdf: clave,
+          resultado: { items: [], logro: 70 + Math.floor(azar() * 7) * 5, observacion: "Evaluación de ejemplo." } });
+      });
+      await tx.evaluacion.createMany({ data: evals });
 
       const demo = alumnos[plan.findIndex((x) => x.estado === "EN_PRACTICA")] ?? alumnos[plan.findIndex((x) => x.estado === "DOCUMENTACION_PENDIENTE")] ?? alumnos[0];
       return { servicios, insts, alumnos, demo };

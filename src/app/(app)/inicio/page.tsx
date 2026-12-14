@@ -1,6 +1,9 @@
 import { exigir } from "@/lib/auth";
 import { conPrestador } from "@/lib/db";
+import Link from "next/link";
 import { Cabecera } from "@/components/Cabecera";
+import { calcularDp42, periodoActual, UMBRAL } from "@/lib/dp42";
+import { puede } from "@/lib/permisos";
 
 export default async function Inicio() {
   const ctx = await exigir("inicio");
@@ -15,7 +18,8 @@ export default async function Inicio() {
       tx.servicio.count({ where: { esPuntoVerificacion: true } }),
     ]);
     const n = (e: string) => porEstado.find((x) => x.estado === e)?._count ?? 0;
-    return { inst, vigentes, alumnos, enPractica: n("EN_PRACTICA"), docPend: n("DOCUMENTACION_PENDIENTE"), asisPend, servicios };
+    const dp = ctx.rol === "CALIDAD" || ctx.rol === "DIRECCION" ? (await calcularDp42(tx, periodoActual())).global : null;
+    return { inst, vigentes, alumnos, enPractica: n("EN_PRACTICA"), docPend: n("DOCUMENTACION_PENDIENTE"), asisPend, servicios, dp };
   });
   return (
     <>
@@ -26,7 +30,13 @@ export default async function Inicio() {
         <div className="kpi"><p>Documentación pendiente</p><strong className={d.docPend ? "a" : ""}>{d.docPend}</strong><small>Prácticas esperando documentos</small></div>
         <div className="kpi"><p>Asistencia por validar</p><strong className={d.asisPend ? "r" : ""}>{d.asisPend}</strong><small>{d.servicios} puntos de verificación DP 4.2</small></div>
       </div>
-      <div className="info">Esta es la fase 1 del sistema: acceso, roles y separación de datos por prestador. Los módulos del menú se van habilitando fase a fase.</div>
+      {d.dp && (
+        <div className={d.dp.aplicables ? (d.dp.cumple ? "info" : "bad") : "info"} style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", fontSize: 14 }}>
+          <strong style={{ fontSize: 30, lineHeight: 1 }}>{d.dp.aplicables ? `${d.dp.pc} %` : "—"}</strong>
+          <div style={{ flex: "1 1 260px" }}><b>Cumplimiento DP 4.2</b> · {d.dp.aplicables ? `${d.dp.cumplen} de ${d.dp.aplicables} elementos medibles (umbral ${UMBRAL} %): ${d.dp.cumple ? "cumple" : "no cumple"}.` : "aún no hay alumnos rotando en los puntos de verificación."}</div>
+          {puede(ctx.rol, "acreditacion") && <Link className="btn" href="/acreditacion">Ver reporte</Link>}
+        </div>
+      )}
     </>
   );
 }

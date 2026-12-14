@@ -6,6 +6,7 @@ import { desdeInput, normalizarRut } from "@/lib/formato";
 import { ocupacionCupos } from "@/lib/practicas";
 import { portal } from "@/lib/portal";
 import { darAcceso, textoClave } from "@/lib/usuarios";
+import { avisarSinActividades } from "@/lib/alertas";
 import type { Resultado } from "@/components/FormAccion";
 
 const fechaTxt = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Completa las fechas de la práctica.");
@@ -48,6 +49,8 @@ export async function inscribirAlumno(_: Resultado, fd: FormData): Promise<Resul
     return { a };
   });
   if ("error" in r) return { error: r.error };
+  // Alerta DP 4.2 (EM 1 y 2) si esa carrera y nivel aún no tiene listado de actividades.
+  await avisarSinActividades(ctx.prestador, d.data.carrera, d.data.nivel).catch((e) => console.error("alerta em12", e));
   let msg = `${r.a.nombre} quedó inscrito. Ahora sube sus documentos desde su ficha.`;
   if (d.data.email) {
     const acc = await darAcceso({ email: d.data.email, nombre: d.data.nombre, prestadorId: ctx.prestador.id, rol: "ALUMNO", extra: { alumnoId: r.a.id } });

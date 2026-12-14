@@ -1,4 +1,5 @@
 "use server";
+import { invitar } from "@/lib/usuarios";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
@@ -32,6 +33,7 @@ export async function agregarUsuario(_: Resultado, fd: FormData): Promise<Result
   await conPrestador(ctx.prestador.id, (tx) =>
     auditar(tx, { prestadorId: ctx.prestador.id, entidad: "membresia", entidadId: m.id, accion: "crear", usuarioId: ctx.usuario.id, despues: { email: d.data.email, rol: d.data.rol } }),
   );
+  await invitar({ prestadorId: ctx.prestador.id, email: d.data.email, nombre: usuario.nombre, rol: d.data.rol, clave });
   revalidatePath("/configuracion");
   return { clave, email: d.data.email };
 }

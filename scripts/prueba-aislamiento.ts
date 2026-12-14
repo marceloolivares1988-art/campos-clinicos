@@ -55,6 +55,16 @@ async function escritura() {
     });
   } catch { cierreFijo = true; }
   ok(cierreFijo, "Un mes de asistencia cerrado no se puede modificar");
+
+  // Fase 4: alertas, historial y paneles también quedan aislados.
+  const reglasB = await en(b.id, (tx) => tx.alertaRegla.count());
+  const reglasDesdeA = await en(a.id, (tx) => tx.alertaRegla.count({ where: { prestadorId: b.id } }));
+  ok(reglasDesdeA === 0, `Las alertas de otro prestador no se ven (${b.slug} tiene ${reglasB})`);
+  const panelDesdeA = await en(a.id, (tx) => tx.panelGrafico.count({ where: { prestadorId: b.id } }));
+  ok(panelDesdeA === 0, "Los paneles de gráficos de otro prestador no se ven");
+  let historialFijo = false;
+  try { await en(a.id, (tx) => tx.alertaEnvio.deleteMany({})); } catch { historialFijo = true; }
+  ok(historialFijo, "El historial de alertas no se puede borrar");
 }
 
 (async () => {
