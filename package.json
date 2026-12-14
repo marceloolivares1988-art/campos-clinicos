@@ -10,7 +10,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "test:rls": "tsx scripts/prueba-aislamiento.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "admin:crear": "tsx scripts/crear-admin.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

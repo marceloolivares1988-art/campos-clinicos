@@ -6,4 +6,4 @@ export function middleware(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/((?!login|_next|logo|favicon|api/cron).*)"] };
+export const config = { matcher: ["/((?!login|recuperar|_next|logo|favicon|api/cron|api/salud).*)"] };

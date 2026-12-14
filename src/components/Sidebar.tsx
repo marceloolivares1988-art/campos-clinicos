@@ -50,6 +50,7 @@ export function Sidebar(props: {
         <div className="user">
           <div><b>{props.usuario}</b><small>{props.rol}</small></div>
         </div>
+        <Link href="/clave" className="sm2" style={{ display: "block", margin: "0 0 8px" }}>Cambiar mi clave</Link>
         <form action={props.salir}><button className="btn sm" style={{ width: "100%" }}>Cerrar sesión</button></form>
       </div>
     </aside>

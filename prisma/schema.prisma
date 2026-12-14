@@ -95,9 +95,29 @@ model Usuario {
   esAdminRanvi  Boolean     @default(false)
   activo        Boolean     @default(true)
   creadoEn      DateTime    @default(now())
+  // Clave temporal (invitación o creada por otro): se pide cambiarla al entrar.
+  debeCambiarClave Boolean  @default(false)
+  // Freno a la adivinación de claves: 5 intentos fallidos bloquean 15 minutos.
+  intentosFallidos Int      @default(0)
+  bloqueadoHasta   DateTime?
+  ultimoIngreso    DateTime?
 
-  membresias Membresia[]
-  sesiones   Sesion[]
+  membresias    Membresia[]
+  sesiones      Sesion[]
+  recuperaciones RecuperacionClave[]
+}
+
+// Enlace de un solo uso para crear una clave nueva (vence en 1 hora). Solo se guarda el hash.
+model RecuperacionClave {
+  id         String    @id @default(uuid()) @db.Uuid
+  usuarioId  String    @db.Uuid
+  tokenHash  String    @unique
+  expiraEn   DateTime
+  usadoEn    DateTime?
+  creadaEn   DateTime  @default(now())
+  usuario    Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
 }
 
 model Sesion {

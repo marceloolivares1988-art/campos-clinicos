@@ -61,7 +61,20 @@ Las migraciones se corren con el rol dueño: `DATABASE_URL=$DIRECT_URL npx prism
 ### Tarea programada y correo
 
 Las alertas y la cola de correos se procesan llamando cada 10 a 15 minutos a `/api/cron` con el encabezado `Authorization: Bearer $CRON_SECRET`. Cada alerta decide si toca según su "Cuándo se envía" y no se repite el mismo día (o la misma semana o mes en los resúmenes). El correo sale por SMTP (`SMTP_URL`, `MAIL_FROM`); sin esa configuración todo se calcula y queda en el historial como "sin servicio de correo". Ver `.env.example`.
-5. Admin Ranvi completo y puesta en producción.
+5. **Admin Ranvi y producción (lista, rama `ranvi`):** editar, suspender y reactivar prestadores; ver uso, cumplimiento DP 4.2 y últimos movimientos de cada uno; dar acceso a Calidad o Dirección; clave temporal para quien no puede entrar. Cambio de clave obligatorio al entrar con clave temporal, recuperación de clave por correo (enlace de un uso, 1 hora), bloqueo de 15 minutos tras 5 intentos fallidos. Docker, HTTPS automático, respaldos diarios, tarea programada y encabezados de seguridad.
+
+## Puesta en producción
+
+Requisitos: un servidor Linux con Docker (2 GB de RAM bastan para empezar), un dominio con su DNS apuntando al servidor (también `*.dominio`) y una casilla SMTP para enviar correos.
+
+1. Clona el repositorio en la rama `ranvi` y copia `.env.produccion.example` como `.env`; completa el dominio, las claves (genéralas con `openssl rand -base64 24`) y el SMTP.
+2. `docker compose up -d --build`. Esto crea la base, aplica las migraciones (tablas, aislamiento por prestador y permisos), levanta la aplicación con HTTPS (Caddy + Let's Encrypt), la tarea programada cada 10 minutos y el respaldo diario en `./respaldos` (se guardan 14 días).
+3. Crea la primera cuenta de Admin Ranvi:
+   `docker compose run --rm migrar npx tsx scripts/crear-admin.ts correo@ranvi.cl "Nombre Apellido"`
+   Muestra una clave temporal que se cambia al entrar.
+4. Entra a `https://dominio/admin`, crea cada prestador y su persona de Calidad: le llega la invitación por correo.
+
+No cargues los datos de ejemplo (`db:seed`) en producción. Para restaurar un respaldo: `pg_restore -h db -U cc -d campos --clean base_FECHA.dump` y descomprimir `archivos_FECHA.tar.gz` en el volumen de archivos. El estado del sistema se consulta en `/api/salud`.
 
 ## Documentos
 

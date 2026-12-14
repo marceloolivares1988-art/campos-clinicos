@@ -1,0 +1,5 @@
+# HTTPS automático (Let's Encrypt) para el dominio del sistema y sus subdominios por prestador.
+{$DOMINIO}, *.{$DOMINIO} {
+	encode gzip
+	reverse_proxy app:3000
+}

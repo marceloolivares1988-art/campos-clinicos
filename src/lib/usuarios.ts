@@ -15,7 +15,7 @@ export async function darAcceso(datos: { email: string; nombre: string; prestado
   let u = await prisma.usuario.findUnique({ where: { email: datos.email } });
   if (!u) {
     clave = randomBytes(9).toString("base64url");
-    u = await prisma.usuario.create({ data: { email: datos.email, nombre: datos.nombre, passwordHash: await bcrypt.hash(clave, 10) } });
+    u = await prisma.usuario.create({ data: { email: datos.email, nombre: datos.nombre, passwordHash: await bcrypt.hash(clave, 10), debeCambiarClave: true } });
   }
   const m = await prisma.membresia.upsert({
     where: { usuarioId_prestadorId_rol: { usuarioId: u.id, prestadorId: datos.prestadorId, rol: datos.rol } },

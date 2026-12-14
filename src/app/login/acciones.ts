@@ -8,8 +8,8 @@ const Datos = z.object({ email: z.string().trim().email(), clave: z.string().min
 export async function entrar(_: string | null, fd: FormData): Promise<string | null> {
   const d = Datos.safeParse({ email: fd.get("email"), clave: fd.get("clave") });
   if (!d.success) return "Escribe tu correo y tu clave.";
-  const u = await verificarCredenciales(d.data.email, d.data.clave);
-  if (!u) return "El correo o la clave no coinciden.";
-  await iniciarSesion(u.id);
-  redirect("/");
+  const r = await verificarCredenciales(d.data.email, d.data.clave);
+  if ("error" in r) return r.error;
+  await iniciarSesion(r.usuario.id);
+  redirect(r.usuario.debeCambiarClave ? "/clave" : "/");
 }

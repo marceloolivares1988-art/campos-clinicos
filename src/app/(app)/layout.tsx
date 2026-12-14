@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { contexto } from "@/lib/auth";
 import { MENU, NOMBRE_ROL } from "@/lib/permisos";
 import { Sidebar } from "@/components/Sidebar";
@@ -5,6 +6,7 @@ import { cambiarContexto, salir } from "../acciones";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await contexto();
+  if (ctx.usuario.debeCambiarClave) redirect("/clave");
   const opciones = ctx.usuario.membresias.map((m) => ({
     id: m.id,
     etiqueta: ctx.usuario.membresias.filter((x) => x.prestadorId === m.prestadorId).length > 1

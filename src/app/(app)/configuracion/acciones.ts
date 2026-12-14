@@ -25,7 +25,7 @@ export async function agregarUsuario(_: Resultado, fd: FormData): Promise<Result
   let usuario = await prisma.usuario.findUnique({ where: { email: d.data.email } });
   if (!usuario) {
     clave = randomBytes(9).toString("base64url");
-    usuario = await prisma.usuario.create({ data: { email: d.data.email, nombre: d.data.nombre, passwordHash: await bcrypt.hash(clave, 10) } });
+    usuario = await prisma.usuario.create({ data: { email: d.data.email, nombre: d.data.nombre, passwordHash: await bcrypt.hash(clave, 10), debeCambiarClave: true } });
   }
   const ya = await prisma.membresia.findUnique({ where: { usuarioId_prestadorId_rol: { usuarioId: usuario.id, prestadorId: ctx.prestador.id, rol: d.data.rol } } });
   if (ya) return { error: "Esa persona ya tiene ese rol en este prestador." };

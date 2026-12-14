@@ -13,12 +13,46 @@ const DURACION_H = 12;
 
 const hash = (t: string) => createHash("sha256").update(t).digest("hex");
 
-export async function verificarCredenciales(email: string, clave: string) {
+const MAX_INTENTOS = 5;
+const BLOQUEO_MIN = 15;
+
+/** Valida correo y clave. Tras 5 intentos fallidos la cuenta queda bloqueada 15 minutos. */
+export async function verificarCredenciales(email: string, clave: string): Promise<{ usuario: NonNullable<Awaited<ReturnType<typeof prisma.usuario.findUnique>>> } | { error: string }> {
   const u = await prisma.usuario.findUnique({ where: { email: email.trim().toLowerCase() } });
+  if (u?.bloqueadoHasta && u.bloqueadoHasta > new Date()) {
+    const min = Math.ceil((+u.bloqueadoHasta - Date.now()) / 60_000);
+    return { error: `Demasiados intentos. Espera ${min} minuto${min === 1 ? "" : "s"} o recupera tu clave.` };
+  }
   // Compara igual aunque no exista, para no revelar qué correos están registrados.
   const ok = await bcrypt.compare(clave, u?.passwordHash ?? "$2b$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv");
-  return u && u.activo && ok ? u : null;
+  if (!u || !u.activo || !ok) {
+    if (u) {
+      const n = u.intentosFallidos + 1;
+      await prisma.usuario.update({ where: { id: u.id }, data: n >= MAX_INTENTOS ? { intentosFallidos: 0, bloqueadoHasta: new Date(Date.now() + BLOQUEO_MIN * 60_000) } : { intentosFallidos: n } });
+    }
+    return { error: "El correo o la clave no coinciden." };
+  }
+  await prisma.usuario.update({ where: { id: u.id }, data: { intentosFallidos: 0, bloqueadoHasta: null, ultimoIngreso: new Date() } });
+  return { usuario: u };
 }
+
+/** Clave nueva: al menos 10 caracteres, con letras y números. */
+export function validarClaveNueva(clave: string, email?: string) {
+  if (clave.length < 10) return "La clave debe tener al menos 10 caracteres.";
+  if (!/[a-zA-ZñÑ]/.test(clave) || !/\d/.test(clave)) return "La clave debe tener letras y números.";
+  if (email && clave.toLowerCase().includes(email.split("@")[0].toLowerCase())) return "La clave no puede contener tu correo.";
+  return null;
+}
+
+/** Guarda una clave nueva y cierra las demás sesiones abiertas. */
+export async function fijarClave(usuarioId: string, clave: string, mantenerSesionActual = true) {
+  const c = await cookies();
+  const t = c.get(COOKIE)?.value;
+  await prisma.usuario.update({ where: { id: usuarioId }, data: { passwordHash: await bcrypt.hash(clave, 10), debeCambiarClave: false, intentosFallidos: 0, bloqueadoHasta: null } });
+  await prisma.sesion.deleteMany({ where: { usuarioId, ...(mantenerSesionActual && t ? { NOT: { tokenHash: hash(t) } } : {}) } });
+}
+
+export const hashToken = hash;
 
 export async function iniciarSesion(usuarioId: string) {
   const token = randomBytes(32).toString("base64url");

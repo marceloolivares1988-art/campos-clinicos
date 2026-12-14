@@ -1,0 +1,82 @@
+# Producción: docker compose up -d --build
+# Antes, copia .env.produccion.example a .env y completa las claves.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cc
+      POSTGRES_PASSWORD: ${CC_PASSWORD:?falta CC_PASSWORD}
+      POSTGRES_DB: campos
+      CC_APP_PASSWORD: ${CC_APP_PASSWORD:?falta CC_APP_PASSWORD}
+    volumes:
+      - base:/var/lib/postgresql/data
+      - ./deploy/db-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cc -d campos"]
+      interval: 10s
+      retries: 10
+
+  # Aplica las migraciones (tablas, RLS y permisos) y termina.
+  migrar:
+    build: { context: ., target: builder }
+    environment:
+      DATABASE_URL: postgresql://cc:${CC_PASSWORD}@db:5432/campos
+      DIRECT_URL: postgresql://cc:${CC_PASSWORD}@db:5432/campos
+    command: npx prisma migrate deploy
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    build: { context: ., target: runner }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://cc_app:${CC_APP_PASSWORD}@db:5432/campos
+      APP_URL: https://${DOMINIO}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      CRON_SECRET: ${CRON_SECRET:?falta CRON_SECRET}
+    volumes:
+      - archivos:/datos/almacenamiento
+    depends_on:
+      migrar: { condition: service_completed_successfully }
+
+  # Tarea programada: alertas DP 4.2, recordatorios y cola de correos cada 10 minutos.
+  cron:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    environment:
+      CRON_SECRET: ${CRON_SECRET}
+    entrypoint: ["/bin/sh", "-c", "while true; do sleep 600; curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron > /dev/null || echo 'cron falló'; done"]
+    depends_on: [app]
+
+  respaldo:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${CC_PASSWORD}
+      POSTGRES_USER: cc
+      POSTGRES_DB: campos
+    volumes:
+      - ./respaldos:/respaldos
+      - archivos:/datos/almacenamiento:ro
+      - ./deploy/respaldo.sh:/respaldo.sh:ro
+    entrypoint: ["/respaldo.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMINIO: ${DOMINIO:?falta DOMINIO}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [app]
+
+volumes:
+  base:
+  archivos:
+  caddy:

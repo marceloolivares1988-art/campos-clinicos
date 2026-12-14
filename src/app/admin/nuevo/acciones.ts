@@ -29,7 +29,7 @@ export async function crearPrestador(_: Resultado, fd: FormData): Promise<Result
   let u = await prisma.usuario.findUnique({ where: { email: d.data.adminEmail } });
   if (!u) {
     clave = randomBytes(9).toString("base64url");
-    u = await prisma.usuario.create({ data: { email: d.data.adminEmail, nombre: d.data.adminNombre, passwordHash: await bcrypt.hash(clave, 10) } });
+    u = await prisma.usuario.create({ data: { email: d.data.adminEmail, nombre: d.data.adminNombre, passwordHash: await bcrypt.hash(clave, 10), debeCambiarClave: true } });
   }
   await prisma.membresia.create({ data: { usuarioId: u.id, prestadorId: p.id, rol: "CALIDAD" } });
   await conPrestador(p.id, async (tx) => {
