@@ -22,7 +22,7 @@ export default async function Acreditacion({ searchParams }: { searchParams: Pro
       <form className="tools" method="get">
         <label>Período <select className="f" name="periodo" defaultValue={periodo} style={{ width: "auto", display: "inline-block" }}>{periodosRecientes().map((p) => <option key={p} value={p}>{nombrePeriodo(p)}</option>)}</select></label>
         <button className="btn">Ver</button>
-        <span className="note">Datos al {fechaHora(rep.corte)}. Solo cuentan los servicios marcados como punto de verificación.</span>
+        <span className="note">Datos al {fechaHora(rep.corte)} · Solo cuentan los servicios marcados como punto de verificación.</span>
       </form>
       {g.aplicables > 0 ? (
         <div className={g.cumple ? "info" : "bad"} style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginBottom: 16, fontSize: 14 }}>
